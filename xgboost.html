@@ -10,7 +10,6 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
-  <p class="kicker">CSCI 5612 &middot; The Website Project</p>
   <h1>Sandhill Crane Migration Over Time</h1>
   <p class="sub">How the timing and routes of sandhill crane migration have changed over time</p>
 </header>
@@ -34,23 +33,96 @@
 
 <div class="prose">
 <h2>XGBoost</h2>
-<p class="coming"><b>Coming in Part 5.</b> This tab is set up now and will be completed when the method is covered in class.</p>
+<p>XGBoost closes out the modeling comparison on this site. It is still gradient boosting &mdash; the same running sum of small trees from the previous tab &mdash; but it changes <i>how</i> each tree is grown: the choice of every split and every leaf value comes from directly minimizing a penalized objective, rather than from an ordinary decision-tree split rule applied to a residual target. It is asked the same question as every other classifier here: predict the <i>season</i> a sighting happened in, from only where it was and how many birds were counted.</p>
 
 <span class="section-label">Overview</span>
-<p>XGBoost is an optimized, regularized implementation of gradient boosting built for speed and to resist overfitting. It closes out the modeling comparison, run on the same labels and features as the earlier classifiers so every method on this site can be judged on equal footing.</p>
+<p><b>A penalty written into the objective.</b> Gradient boosting (previous tab) fits each new tree to the negative gradient and then grows that tree with an ordinary decision-tree rule, with overfitting controlled only indirectly, through tree depth and the learning rate. XGBoost instead writes a penalty directly into what each tree is scored against: at round t it adds one tree f<sub>t</sub> to minimize &Sigma;<sub>i</sub> &#8467;(y<sub>i</sub>, &ycirc;<sub>i</sub><sup>(t-1)</sup>+f<sub>t</sub>(x<sub>i</sub>)) + &Omega;(f<sub>t</sub>), where &Omega;(f) = &gamma;T + &frac12;&lambda;&Sigma;<sub>j</sub>w<sub>j</sub><sup>2</sup> charges a flat price &gamma; for every leaf the tree has (T leaves total) and an additional, growing price for how extreme any one leaf's output w<sub>j</sub> gets. A tree that fits the training rows almost perfectly by growing many leaves with large, confident outputs can have a lower raw loss than a simpler tree, but it also pays a much larger penalty, so the tree XGBoost actually prefers is the one with the better total objective, loss plus penalty, not the one with the lowest loss alone.</p>
+<p><b>The second-order step.</b> Plain gradient boosting (previous tab) uses only the gradient g<sub>i</sub> of the loss to say which direction each row wants to move. XGBoost also computes the second derivative, the curvature h<sub>i</sub>, and uses both in a second-order (Newton) approximation of the loss around the current prediction. That extra information gives a closed-form best weight for every leaf, w<sup>*</sup><sub>j</sub> = &minus;G<sub>j</sub>/(H<sub>j</sub>+&lambda;), where G<sub>j</sub> and H<sub>j</sub> are just the gradients and curvatures of the rows that landed in leaf j, summed up; the same closed form also gives a split's exact gain before it is made, so XGBoost can score and compare every candidate split directly rather than only discovering how good a split was after fitting a line search to it. Larger &lambda; shrinks every leaf's weight toward zero by a known, fixed amount, which is the regularization term's effect made concrete.</p>
+<p><b>Early stopping.</b> Training is allowed to run for many rounds, but a held-out validation set is scored after every single round, and training halts once that validation score has gone a fixed number of rounds (the patience) without improving; the model that is actually kept is rolled back to the best round seen, not the last one. This matters because, exactly as the Gradient Boosting tab's Overview warned, training error keeps falling as more trees are added even once the model has started fitting noise rather than signal &mdash; early stopping is what turns that warning into an automatic, data-driven stopping rule instead of a tree count picked by hand.</p>
+<div class="fig-grid">
+<figure>
+  <a href="images/xgboost/concept_regularized_objective.png"><img src="images/xgboost/concept_regularized_objective.png" alt="Regularized objective: loss plus leaf-count and leaf-weight penalties" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/14_concept_diagrams4.py</code> has been run.</div>
+  <figcaption><b>The penalty changes which tree wins.</b> A made-up illustration, not project data. The more complex tree fits the training rows better on raw loss alone, but its extra leaves and larger leaf weights cost more penalty, so the simpler tree wins on the full objective.</figcaption>
+</figure>
+<figure>
+  <a href="images/xgboost/concept_early_stopping.png"><img src="images/xgboost/concept_early_stopping.png" alt="Early stopping rolls the model back to its best validation round" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/14_concept_diagrams4.py</code> has been run.</div>
+  <figcaption><b>Early stopping.</b> A made-up illustration, not project data. Training error never stops improving; the model actually kept is rolled back to the round where validation error bottomed out, before the patience window of extra rounds with no improvement runs out.</figcaption>
+</figure>
+</div>
 
-<span class="section-label">Data</span>
-<p>Planned inputs: <a href="data/clean/observations_clean.csv">observations_clean.csv</a> and <a href="data/clean/site_daily_clean.csv">site_daily_clean.csv</a>.</p>
-<p class="coming">A small image of the prepared dataset for this method will appear here, along with links to the raw and cleaned files.</p>
+<span class="section-label">Data Prep</span>
+<p>The headline model reuses the exact stratified 80/20 split already saved to <a href="data/clean/nb_dt_train.csv">nb_dt_train.csv</a> and <a href="data/clean/nb_dt_test.csv">nb_dt_test.csv</a> (134,142 training rows, 33,536 disjoint testing rows, three numeric features: <code>lat_norm</code>, <code>lon_norm</code>, <code>log10_count</code>), so its test-set accuracy below is directly comparable, row for row, to every other classifier on this site. A further 25% of the training rows is carved off as a validation set (100,606 train / 33,536 validation); this validation split does double duty here, used both to choose <code>max_depth</code> and <code>learning_rate</code> honestly and as the watch set XGBoost's own early stopping scores after every round. The 33,536-row test set is never used for any of that tuning or stopping, only for the single final score below.</p>
+<div class="fig-grid">
+<figure>
+  <a href="images/xgboost/xgb_sample_preview.png"><img src="images/xgboost/xgb_sample_preview.png" alt="Sample of the labeled season data" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/13_xgboost.py</code> has been run.</div>
+  <figcaption><b>Sample of the data.</b> A 400-row stratified sample of the labeled sightings, <a href="data/clean/nb_dt_sample.csv">nb_dt_sample.csv</a>.</figcaption>
+</figure>
+<figure>
+  <a href="images/xgboost/xgb_train_preview.png"><img src="images/xgboost/xgb_train_preview.png" alt="Training set" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/13_xgboost.py</code> has been run.</div>
+  <figcaption><b>Training set.</b> First rows of <a href="data/clean/nb_dt_train.csv">nb_dt_train.csv</a>, 134,142 rows (80%), further split into a train/validation piece used for both tuning and early stopping.</figcaption>
+</figure>
+<figure>
+  <a href="images/xgboost/xgb_test_preview.png"><img src="images/xgboost/xgb_test_preview.png" alt="Testing set" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/13_xgboost.py</code> has been run.</div>
+  <figcaption><b>Testing set.</b> First rows of <a href="data/clean/nb_dt_test.csv">nb_dt_test.csv</a>, 33,536 rows (20%), untouched until the final score.</figcaption>
+</figure>
+</div>
+<p><b>Turning a categorical column into numbers.</b> XGBoost, like every other model on this site, needs every feature to be numeric. The three headline features already are, so a second column is used to show the encoding step explicitly: <code>stateProvince</code>, a 62-category text column in <a href="data/clean/observations_clean.csv">observations_clean.csv</a> left out of the main split. The 9 most common states/provinces in the training rows keep their own name and everything else is bucketed to "Other", then that 10-category column is one-hot encoded into 10 separate 0/1 columns, one per bucket, turning a single text column into numbers a tree-based model can split on.</p>
+<figure>
+  <a href="images/xgboost/xgb_onehot_preview.png"><img src="images/xgboost/xgb_onehot_preview.png" alt="stateProvince one-hot encoded" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/13_xgboost.py</code> has been run.</div>
+  <figcaption><b>One-hot encoding in action.</b> Each row gets exactly one 1 among the 10 bucketed state/province columns; this enriched feature set is tested separately in Results below.</figcaption>
+</figure>
 
 <span class="section-label">Code</span>
-<p>Python with pandas, XGBoost, scikit-learn (for evaluation), and matplotlib. Code links will be added here.</p>
+<p>Written in Python with pandas, the <code>xgboost</code> package's scikit-learn API (<code>XGBClassifier</code>, early stopping via <code>eval_set</code>), scikit-learn (<code>confusion_matrix</code>, <code>permutation_importance</code>), and matplotlib. Full code: <a href="code/13_xgboost.py">code/13_xgboost.py</a> (the overview diagrams above come from <a href="code/14_concept_diagrams4.py">code/14_concept_diagrams4.py</a>).</p>
 
 <span class="section-label">Results</span>
-<p class="coming">Results, parameter choices, and visualizations will be added here.</p>
+<p><b>Tuning max_depth and learning_rate, with real early stopping.</b> Three tree depths (2, 3, 4) crossed with three learning rates (0.05, 0.1, 0.2) were each allowed up to 500 rounds, with XGBoost's own early stopping watching validation accuracy and halting any run that went 20 rounds without improving. Several of the slower combinations (depth 2 or 3 at the smaller learning rates) never triggered early stopping at all, still inching upward when the 500-round budget ran out; the best combination, depth=4 and learning_rate=0.2, did trigger genuine early stopping, peaking at round 437 and halting at round 457, which is a stronger sign of real convergence than simply picking the best round from a run that was still climbing when it was cut off.</p>
+<div class="fig-grid">
+<figure>
+  <a href="images/xgboost/xgb_validation_curve.png"><img src="images/xgboost/xgb_validation_curve.png" alt="Validation accuracy vs boosting round for nine depth/learning-rate combinations, each stopped where early stopping ended it" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/13_xgboost.py</code> has been run.</div>
+  <figcaption><b>Validation accuracy as settings change.</b> Nine depth/learning_rate combinations, each line ending where its own early stopping cut it off; the marked point is the chosen setting (depth=4, learning_rate=0.2, round 437).</figcaption>
+</figure>
+</div>
+<p><b>Final test result, against the Decision Tree and Gradient Boosting.</b> Refit on all 134,142 training rows with the chosen settings (depth=4, learning_rate=0.2, 437 rounds, no further early stopping since the round count is now fixed) and scored once on the untouched 33,536-row test set, this XGBoost model reaches 55.6% accuracy. That is better than the Decision Trees tab's single Decision Tree (53.2% on these identical rows, a 2.4-point gap), better than this project's own Gradient Boosting model (54.2%, a 1.4-point gap), and well above AdaBoost (47.5%, an 8.0-point gap). The gain over plain gradient boosting is the smallest of the three comparisons, which fits the Overview: the regularized objective and second-order step mostly sharpen how well each tree is grown rather than introducing a fundamentally different boosting strategy, so the improvement here is real but incremental on top of what gradient boosting had already found.</p>
+<figure>
+  <a href="images/xgboost/xgb_confusion_matrix.png"><img src="images/xgboost/xgb_confusion_matrix.png" alt="XGBoost confusion matrix" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/13_xgboost.py</code> has been run.</div>
+  <figcaption><b>Confusion matrix.</b> Winter recall (79.2%) matches Gradient Boosting almost exactly; the small overall gain comes mostly from slightly fewer spring/summer mix-ups and a modest improvement in fall recall (37.9% vs. 36.0%), still this model's weakest class.</figcaption>
+</figure>
+<p><b>Which features did the work: gain vs. permutation importance.</b> XGBoost's own gain-based importance, which credits a feature for how much it reduced loss across every split in every tree during training, ranks the three features latitude (43.7%), flock size (32.3%), longitude (24.0%). Permutation importance, which instead shuffles one column of the untouched test set and measures how much test accuracy actually drops, agrees that latitude matters most but disagrees on the other two, ranking longitude (a 12.8-point accuracy drop when shuffled) above flock size (an 8.3-point drop). The two measures can disagree because they are answering different questions: gain measures how useful a feature was for building the trees in the first place, which can credit a feature that many splits lean on a little even if the model could mostly do without it, while permutation importance measures how much the fitted model's real, held-out performance actually depends on that feature being intact. Here that gap says flock size helped the training process find useful splits, but the model's actual ability to generalize leans more on longitude than the training-time gain score alone would suggest.</p>
+<figure>
+  <a href="images/xgboost/xgb_gain_vs_permutation_importance.png"><img src="images/xgboost/xgb_gain_vs_permutation_importance.png" alt="Gain importance vs permutation importance for the three features" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/13_xgboost.py</code> has been run.</div>
+  <figcaption><b>Gain vs. permutation importance.</b> Both agree latitude matters most; they disagree on whether longitude or flock size matters second, for the reason explained above.</figcaption>
+</figure>
+<p><b>Does one-hot-encoded location help?</b> Adding the 10 bucketed <code>stateProvince</code> columns to the same tuned settings changes test accuracy from 55.6% to 55.5% (essentially no change), the same null result the AdaBoost tab found with the identical encoding. The continuous <code>lat_norm</code> and <code>lon_norm</code> already describe a sighting's location more precisely than a 10-bucket state/province label can add on top, so across every tree-based model tried on this site, the coarser categorical version of location has never added information the model did not already have.</p>
+<p><b>Every supervised model on this site, same test rows.</b> The table below closes out the modeling comparison: every classifier built for this project, scored on the identical 33,536-row test set reused throughout (<code>nb_dt_test.csv</code>). Logistic Regression is the one exception worth flagging rather than hiding: it was fit to a different, binary target (winter vs. not winter) rather than the full four-way season label the other five models predict, so its much higher accuracy reflects an easier yes/no question on the same rows, not a stronger model on the same question, and it is left out of the "best model" comparison that follows the table.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>Model</th><th>Task</th><th class="num">Test accuracy</th><th class="num">Gap to best</th></tr></thead>
+<tbody>
+<tr><td>Naive Bayes (multinomial)</td><td>season, 4-class</td><td class="num">36.4%</td><td class="num">&minus;19.2 pts</td></tr>
+<tr><td>Decision Tree (depth 12)</td><td>season, 4-class</td><td class="num">53.2%</td><td class="num">&minus;2.4 pts</td></tr>
+<tr><td>Logistic Regression*</td><td>winter vs. not, 2-class</td><td class="num">81.4%</td><td class="num">not comparable*</td></tr>
+<tr><td>AdaBoost</td><td>season, 4-class</td><td class="num">47.5%</td><td class="num">&minus;8.0 pts</td></tr>
+<tr><td>Gradient Boosting</td><td>season, 4-class</td><td class="num">54.2%</td><td class="num">&minus;1.4 pts</td></tr>
+<tr><td><b>XGBoost</b></td><td>season, 4-class</td><td class="num"><b>55.6%</b></td><td class="num">&mdash;</td></tr>
+</tbody>
+</table></div>
+<p>*Logistic Regression's 81.4% is on a different, easier, two-class task (its own 80.1% majority-class baseline is already most of the way there); it is not a fair same-footing comparison to the other five models' four-class season accuracy, even though all six were scored on the identical rows.</p>
+<p>Among the five models answering the same four-way season question, XGBoost wins outright, beating the next best (Gradient Boosting) by 1.4 points, the single Decision Tree by 2.4 points, AdaBoost by 8.0 points, and Naive Bayes by 19.2 points. The ranking also tells a coherent story about method sophistication on this particular three-feature problem: the two boosting methods that fit each new tree to the model's actual current mistakes (Gradient Boosting and XGBoost) both beat the single tree and AdaBoost's reweighted stumps, and the extra regularization and second-order precision XGBoost adds on top of plain gradient boosting buys a further, smaller improvement rather than a dramatic one.</p>
+
+<span class="section-label">Conclusions</span>
+<p>The most accurate way this project found to recover which season a sandhill crane sighting happened in, using nothing but where it was and how many birds were counted, is XGBoost's regularized, second-order version of gradient boosting, at 55.6% against a roughly 25% random-guess floor across four seasons. That ceiling is set by the features available, not by which boosting method is used to fit them: every method tried, from a single Decision Tree through XGBoost, agrees that latitude carries the most information, and every method agrees that fall is the hardest season to recover, because fall migration is spread thin across the whole study area in a way winter's compact southern range is not. Permutation importance adds a useful, model-agnostic check behind that story: shuffling the location columns on data the model never trained on costs far more accuracy than shuffling flock size, confirming that location, not flock size, is carrying the real predictive weight, not just the weight the training process happened to lean on. XGBoost's own two signature ideas, a regularization penalty that trades off tree complexity against fit and a validation-driven early-stopping rule, together bought a real but modest improvement over the plain gradient boosting already built in the previous tab, which fits this project's broader pattern: the single biggest jump in accuracy came from switching how a new tree learns what to fix (gradient boosting's residual-fitting over AdaBoost's reweighting), while the additional engineering layered on top of that idea each added less than the idea itself did.</p>
 </div>
 
 </main>
-<footer>CSCI 5612 &middot; Project Part 4 &middot; Bird sighting data courtesy of the eBird community and the Cornell Lab of Ornithology, accessed through GBIF.org and the eBird API.</footer>
+<footer>Bird sighting data courtesy of the eBird community and the Cornell Lab of Ornithology, accessed through GBIF.org and the eBird API.</footer>
 </body>
 </html>

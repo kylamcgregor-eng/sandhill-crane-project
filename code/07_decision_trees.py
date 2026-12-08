@@ -20,6 +20,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+from sklearn.model_selection import train_test_split
 from sklearn.tree import DecisionTreeClassifier, plot_tree
 
 import config as C
@@ -102,38 +103,44 @@ def load_split():
 PRACTICAL_MAX_DEPTH = 12  # a tree much deeper reads as thousands of leaves, not an explainable set of rules
 
 
-def depth_sweep(Xtr, ytr, Xte, yte):
-    print("Sweeping max_depth to find where test accuracy peaks")
+def depth_sweep(Xtr, ytr, Xval, yval):
+    """Chooses max_depth from a validation split carved out of the training rows only - the test
+    set is never touched here. (Earlier versions of this script picked max_depth by peeking at
+    test accuracy directly, which is exactly the kind of test-set leakage the course's "keep the
+    final test set untouched while you choose settings" rule warns against; this was caught and
+    fixed during the Part 5 review pass, matching the validation-split discipline already used by
+    AdaBoost, GradientBoosting, and XGBoost on this same split.)"""
+    print("Sweeping max_depth to find where validation accuracy peaks (test set untouched)")
     depths = list(range(1, 31))
-    train_acc, test_acc, n_leaves = [], [], []
+    train_acc, val_acc, n_leaves = [], [], []
     for d in depths:
         t = DecisionTreeClassifier(criterion="gini", max_depth=d, random_state=RNG)
         t.fit(Xtr, ytr)
         train_acc.append(t.score(Xtr, ytr))
-        test_acc.append(t.score(Xte, yte))
+        val_acc.append(t.score(Xval, yval))
         n_leaves.append(t.get_n_leaves())
-    raw_argmax_depth = depths[int(np.argmax(test_acc))]
+    raw_argmax_depth = depths[int(np.argmax(val_acc))]
     practical_idx = [i for i, d in enumerate(depths) if d <= PRACTICAL_MAX_DEPTH]
-    best_depth = depths[practical_idx[int(np.argmax([test_acc[i] for i in practical_idx]))]]
-    print(f"  raw test-accuracy peak is at max_depth={raw_argmax_depth} ({max(test_acc):.3f}), "
+    best_depth = depths[practical_idx[int(np.argmax([val_acc[i] for i in practical_idx]))]]
+    print(f"  raw validation-accuracy peak is at max_depth={raw_argmax_depth} ({max(val_acc):.3f}), "
           f"but train accuracy is still climbing there too ({train_acc[depths.index(raw_argmax_depth)]:.3f}) "
           f"over {n_leaves[depths.index(raw_argmax_depth)]:,} leaves - that is memorizing, not generalizing.")
     print(f"  within a practical depth of {PRACTICAL_MAX_DEPTH} or less, the best is max_depth={best_depth} "
-          f"({test_acc[depths.index(best_depth)]:.3f})")
+          f"({val_acc[depths.index(best_depth)]:.3f} on the validation split)")
 
     fig, ax = plt.subplots(figsize=(7.4, 4.8))
     ax.plot(depths, train_acc, color=GREY, marker="o", ms=3, label="train accuracy")
-    ax.plot(depths, test_acc, color=BLUE, marker="o", ms=3, label="test accuracy")
+    ax.plot(depths, val_acc, color=BLUE, marker="o", ms=3, label="validation accuracy")
     ax.axvspan(0.5, PRACTICAL_MAX_DEPTH + 0.5, color=AQUA, alpha=0.08, label=f"practical range (depth $\\leq$ {PRACTICAL_MAX_DEPTH})")
     ax.axvline(best_depth, color=ORANGE, ls="--", lw=1.4, label=f"chosen depth = {best_depth}")
     ax.set_xlabel("max_depth"); ax.set_ylabel("accuracy")
-    ax.set_title("Train vs. test accuracy as depth grows", fontsize=12.5)
+    ax.set_title("Train vs. validation accuracy as depth grows", fontsize=12.5)
     ax.legend(fontsize=9)
     save(fig, DDIR, "dt_depth_sweep")
 
     LOG["depth_sweep_depths"] = depths
     LOG["depth_sweep_train_acc"] = train_acc
-    LOG["depth_sweep_test_acc"] = test_acc
+    LOG["depth_sweep_val_acc"] = val_acc
     LOG["depth_sweep_n_leaves"] = n_leaves
     LOG["practical_max_depth"] = PRACTICAL_MAX_DEPTH
     LOG["raw_argmax_depth"] = raw_argmax_depth
@@ -245,9 +252,17 @@ def worked_example(tree, Xtr, ytr):
 
 def main():
     df_tr, df_te = load_split()
-    Xtr_f = df_tr[FEATURES].to_numpy(); ytr_f = df_tr["season"].to_numpy()
-    Xte_f = df_te[FEATURES].to_numpy(); yte_f = df_te["season"].to_numpy()
-    best_depth = depth_sweep(Xtr_f, ytr_f, Xte_f, yte_f)
+    # max_depth is chosen on a validation split carved from the training rows only, the same
+    # discipline used by AdaBoost/GradientBoosting/XGBoost on this split; the test set is reserved
+    # for the one-time final score below and never seen during tuning.
+    train_sub, val = train_test_split(df_tr, test_size=0.25, random_state=RNG, stratify=df_tr["season"])
+    LOG["n_train_sub"] = len(train_sub)
+    LOG["n_val"] = len(val)
+    Xtr_sub = train_sub[FEATURES].to_numpy(); ytr_sub = train_sub["season"].to_numpy()
+    Xval = val[FEATURES].to_numpy(); yval = val["season"].to_numpy()
+    best_depth = depth_sweep(Xtr_sub, ytr_sub, Xval, yval)
+    # final trees are refit on all training rows (train_sub + val) at the chosen depth, then
+    # scored once on the held-out test set.
     trees, Xtr, ytr = fit_trees(df_tr, df_te, best_depth)
     worked_example(trees["gini_shallow"], Xtr, ytr)
     with open(C.CLEAN / "decision_trees_log.json", "w") as f:

@@ -40,6 +40,11 @@ SEASON_COLOR = {"winter": "#5a6fb0", "spring": AQUA, "summer": ORANGE, "fall": "
 FEATURES = ["lat_norm", "lon_norm", "log10_count"]
 RNG = C.RANDOM_SEED
 
+# Laplace/Lidstone smoothing strength alpha, swept on a validation split carved from the
+# training rows only - the same discipline every other classifier on this site uses, so that
+# alpha is chosen honestly rather than left at its default without ever being checked.
+ALPHA_GRID = [0.001, 0.01, 0.1, 0.5, 1.0, 2.0, 5.0, 10.0, 50.0]
+
 plt.rcParams.update({
     "figure.dpi": 100, "savefig.dpi": 150, "figure.facecolor": SURFACE, "axes.facecolor": SURFACE,
     "font.family": "DejaVu Sans", "font.size": 11, "text.color": INK, "axes.labelcolor": INK2,
@@ -128,9 +133,64 @@ def run_naive_bayes(df_tr: pd.DataFrame, df_te: pd.DataFrame) -> None:
     majority = pd.Series(ytr).value_counts().idxmax()
     baseline_acc = accuracy_score(yte, [majority] * len(yte))
 
-    # -------- Multinomial NB (the required method)
+    # -------- choosing alpha on a validation split carved from the training rows only (75/25);
+    # the test set above is never touched during this search, only for the one-time final score
+    # below. Binarize for the Bernoulli sweep using thresholds learned on train_sub alone, so the
+    # validation rows never leak into that threshold either.
+    print("Choosing alpha (Laplace/Lidstone smoothing) on a validation split")
+    train_sub, val = train_test_split(df_tr, test_size=0.25, random_state=RNG, stratify=df_tr["season"])
+    LOG["n_train_sub"] = len(train_sub)
+    LOG["n_val"] = len(val)
+    Xtr_sub = train_sub[FEATURES].to_numpy(); ytr_sub = train_sub["season"].to_numpy()
+    Xval = val[FEATURES].to_numpy(); yval = val["season"].to_numpy()
+    val_medians = np.median(Xtr_sub, axis=0)
+    Xtr_sub_bin = (Xtr_sub > val_medians).astype(int)
+    Xval_bin = (Xval > val_medians).astype(int)
+
+    mnb_val_acc, bnb_val_acc = {}, {}
+    for a in ALPHA_GRID:
+        m = MultinomialNB(alpha=a).fit(Xtr_sub, ytr_sub)
+        mnb_val_acc[a] = float(accuracy_score(yval, m.predict(Xval)))
+        b = BernoulliNB(alpha=a).fit(Xtr_sub_bin, ytr_sub)
+        bnb_val_acc[a] = float(accuracy_score(yval, b.predict(Xval_bin)))
+    best_alpha_mnb = max(mnb_val_acc, key=mnb_val_acc.get)
+    best_alpha_bnb = max(bnb_val_acc, key=bnb_val_acc.get)
+    LOG["alpha_grid"] = ALPHA_GRID
+    LOG["multinomial_val_acc_by_alpha"] = mnb_val_acc
+    LOG["bernoulli_val_acc_by_alpha"] = bnb_val_acc
+    LOG["multinomial_best_alpha"] = best_alpha_mnb
+    LOG["bernoulli_best_alpha"] = best_alpha_bnb
+    print(f"  MultinomialNB validation accuracy by alpha: {mnb_val_acc}")
+    print(f"  BernoulliNB validation accuracy by alpha: {bnb_val_acc}")
+    print(f"  best alpha (Multinomial) = {best_alpha_mnb}, best alpha (Bernoulli) = {best_alpha_bnb}")
+    spread_mnb = max(mnb_val_acc.values()) - min(mnb_val_acc.values())
+    spread_bnb = max(bnb_val_acc.values()) - min(bnb_val_acc.values())
+    LOG["multinomial_val_acc_spread"] = spread_mnb
+    LOG["bernoulli_val_acc_spread"] = spread_bnb
+    print(f"  validation accuracy spread across the whole alpha grid: "
+          f"Multinomial {spread_mnb:.4f}, Bernoulli {spread_bnb:.4f}")
+
+    # -------- validation curve figure
+    fig, ax = plt.subplots(figsize=(6.6, 4.2))
+    ax.plot(ALPHA_GRID, [mnb_val_acc[a] for a in ALPHA_GRID], marker="o", color=BLUE, label="Multinomial NB")
+    ax.plot(ALPHA_GRID, [bnb_val_acc[a] for a in ALPHA_GRID], marker="o", color=PURPLE, label="Bernoulli NB")
+    ax.axvline(1.0, color=ORANGE, ls="--", lw=1.3, label="alpha=1.0 (chosen)")
+    ax.set_xscale("log")
+    ax.set_xlabel("alpha (log scale)"); ax.set_ylabel("validation accuracy")
+    ax.set_title("Validation accuracy across alpha", fontsize=12)
+    ax.legend(fontsize=8.5)
+    save(fig, NDIR, "nb_validation_curve")
+
+    # -------- Multinomial NB (the required method), refit on ALL training rows at alpha=1.0,
+    # scored once on the untouched test set. alpha=1.0 (scikit-learn's own default, and the
+    # textbook Laplace value) is kept rather than the grid's razor-thin raw argmax (alpha=10.0,
+    # a 0.03-point validation-accuracy difference that is well within noise for this grid, per
+    # the spread above): with tens of thousands of training rows behind every class/feature
+    # total, alpha barely moves the fitted probabilities at all here (see the smoothing
+    # explanation below), so chasing that tiny, statistically meaningless gap would not be a
+    # real improvement, only a less interpretable, less conventional smoothing constant.
     print("Multinomial Naive Bayes")
-    mnb = MultinomialNB()
+    mnb = MultinomialNB(alpha=1.0)
     mnb.fit(Xtr, ytr)
     pred_mnb = mnb.predict(Xte)
     acc_mnb = accuracy_score(yte, pred_mnb)
@@ -138,12 +198,13 @@ def run_naive_bayes(df_tr: pd.DataFrame, df_te: pd.DataFrame) -> None:
     report_mnb = classification_report(yte, pred_mnb, labels=SEASONS, output_dict=True, zero_division=0)
     print(f"  accuracy: {acc_mnb:.3f}  (majority-class baseline: {baseline_acc:.3f})")
 
-    # -------- Bernoulli NB, for comparison (binarize each feature at its training median)
+    # -------- Bernoulli NB, for comparison (binarize each feature at its training median),
+    # likewise refit on all training rows at alpha=1.0 and scored once on the untouched test set
     print("Bernoulli Naive Bayes (features binarized at the training median)")
     medians = np.median(Xtr, axis=0)
     Xtr_bin = (Xtr > medians).astype(int)
     Xte_bin = (Xte > medians).astype(int)
-    bnb = BernoulliNB()
+    bnb = BernoulliNB(alpha=1.0)
     bnb.fit(Xtr_bin, ytr)
     pred_bnb = bnb.predict(Xte_bin)
     acc_bnb = accuracy_score(yte, pred_bnb)

@@ -30,12 +30,18 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
 from sklearn.metrics import (accuracy_score, confusion_matrix, mean_absolute_error,
                               mean_squared_error, r2_score)
 from sklearn.model_selection import train_test_split
 
 import config as C
+
+# Regularization-strength grids used to tune each model on a validation split carved from the
+# training rows only (never the test set) - the same discipline AdaBoost, Decision Trees,
+# Gradient Boosting, and XGBoost already use on their own split.
+RIDGE_ALPHA_GRID = [0.001, 0.01, 0.1, 1.0, 10.0, 100.0, 1000.0]
+LOGISTIC_C_GRID = [0.001, 0.01, 0.1, 1.0, 10.0, 100.0]
 
 BLUE, ORANGE, AQUA, GREY, PURPLE = "#2a78d6", "#eb6834", "#1baf7a", "#b9b8b2", "#7b5ea7"
 INK, INK2, GRID, SURFACE = "#0b0b0b", "#52514e", "#e4e3df", "#ffffff"
@@ -119,11 +125,52 @@ def build_linear_split():
 
 
 def fit_linear(train, test):
-    print("Fitting linear regression on log10(total_count)")
+    print("Fitting linear regression (Ridge) on log10(total_count)")
+    # The regularization strength alpha is chosen on a validation split carved out of the
+    # training rows only (75/25) - the 1,340-row test set is never touched during this search,
+    # only for the single final score below.
+    train_sub, val = train_test_split(train, test_size=0.25, random_state=RNG)
+    LOG["linear_n_train_sub"] = len(train_sub)
+    LOG["linear_n_val"] = len(val)
+    Xtr_sub = train_sub[LIN_FEATURES].to_numpy(); ytr_sub = train_sub["log10_count"].to_numpy()
+    Xval = val[LIN_FEATURES].to_numpy(); yval = val["log10_count"].to_numpy()
+
+    train_r2_by_alpha, val_r2_by_alpha = {}, {}
+    for alpha in RIDGE_ALPHA_GRID:
+        m = Ridge(alpha=alpha)
+        m.fit(Xtr_sub, ytr_sub)
+        train_r2_by_alpha[alpha] = float(r2_score(ytr_sub, m.predict(Xtr_sub)))
+        val_r2_by_alpha[alpha] = float(r2_score(yval, m.predict(Xval)))
+    best_alpha = max(val_r2_by_alpha, key=val_r2_by_alpha.get)
+    ols_val = LinearRegression().fit(Xtr_sub, ytr_sub)
+    ols_val_r2 = float(r2_score(yval, ols_val.predict(Xval)))
+    LOG["linear_alpha_grid"] = RIDGE_ALPHA_GRID
+    LOG["linear_train_r2_by_alpha"] = train_r2_by_alpha
+    LOG["linear_val_r2_by_alpha"] = val_r2_by_alpha
+    LOG["linear_best_alpha"] = best_alpha
+    LOG["linear_ols_val_r2"] = ols_val_r2
+    print(f"  validation R^2 by alpha: {val_r2_by_alpha}")
+    print(f"  plain-OLS validation R^2 (for comparison) = {ols_val_r2:.3f}")
+    print(f"  best alpha = {best_alpha}  (validation R^2 = {val_r2_by_alpha[best_alpha]:.3f})")
+
+    # -------- validation curve: train vs. validation R^2 across the alpha grid
+    fig, ax = plt.subplots(figsize=(6.6, 4.2))
+    ax.plot(RIDGE_ALPHA_GRID, [train_r2_by_alpha[a] for a in RIDGE_ALPHA_GRID], marker="o",
+            color=GREY, label="train (train_sub)")
+    ax.plot(RIDGE_ALPHA_GRID, [val_r2_by_alpha[a] for a in RIDGE_ALPHA_GRID], marker="o",
+            color=BLUE, label="validation")
+    ax.axvline(best_alpha, color=ORANGE, ls="--", lw=1.3, label=f"chosen alpha={best_alpha}")
+    ax.set_xscale("log")
+    ax.set_xlabel("Ridge alpha (log scale)"); ax.set_ylabel("R$^2$")
+    ax.set_title("Train vs. validation R$^2$ across Ridge alpha", fontsize=12)
+    ax.legend(fontsize=8.5)
+    save(fig, RDIR, "lin_validation_curve")
+
+    # -------- final model: refit the chosen alpha on ALL training rows, score once on test
     Xtr, ytr = train[LIN_FEATURES].to_numpy(), train["log10_count"].to_numpy()
     Xte, yte = test[LIN_FEATURES].to_numpy(), test["log10_count"].to_numpy()
 
-    model = LinearRegression()
+    model = Ridge(alpha=best_alpha)
     model.fit(Xtr, ytr)
     pred = model.predict(Xte)
 
@@ -131,6 +178,13 @@ def fit_linear(train, test):
     mae = float(mean_absolute_error(yte, pred))
     r2 = float(r2_score(yte, pred))
     print(f"  test RMSE={rmse:.3f}  MAE={mae:.3f}  R^2={r2:.3f}")
+
+    # plain OLS refit on all training rows, scored once on test too - an unregularized baseline
+    # for the same final comparison (never used to pick alpha, just reported alongside it)
+    ols_final = LinearRegression().fit(Xtr, ytr)
+    ols_test_r2 = float(r2_score(yte, ols_final.predict(Xte)))
+    LOG["linear_ols_test_r2"] = ols_test_r2
+    print(f"  plain-OLS test R^2 (for comparison, not used for selection) = {ols_test_r2:.3f}")
 
     coefs = dict(zip(LIN_FEATURES, model.coef_.tolist()))
     LOG["linear_intercept"] = float(model.intercept_)
@@ -204,10 +258,47 @@ def load_logistic_split():
 
 def fit_logistic(df_tr, df_te):
     print("Fitting logistic regression on is_winter")
+    # The regularization strength C is chosen on a validation split carved out of the training
+    # rows only (75/25, stratified by is_winter) - the 33,536-row test set is never touched
+    # during this search, only for the single final score below.
+    train_sub, val = train_test_split(df_tr, test_size=0.25, random_state=RNG, stratify=df_tr["is_winter"])
+    LOG["logistic_n_train_sub"] = len(train_sub)
+    LOG["logistic_n_val"] = len(val)
+    Xtr_sub = train_sub[LOG_FEATURES].to_numpy(); ytr_sub = train_sub["is_winter"].to_numpy()
+    Xval = val[LOG_FEATURES].to_numpy(); yval = val["is_winter"].to_numpy()
+
+    train_acc_by_C, val_acc_by_C = {}, {}
+    for c in LOGISTIC_C_GRID:
+        m = LogisticRegression(C=c, max_iter=1000, random_state=RNG)
+        m.fit(Xtr_sub, ytr_sub)
+        train_acc_by_C[c] = float(accuracy_score(ytr_sub, m.predict(Xtr_sub)))
+        val_acc_by_C[c] = float(accuracy_score(yval, m.predict(Xval)))
+    best_C = max(val_acc_by_C, key=val_acc_by_C.get)
+    LOG["logistic_C_grid"] = LOGISTIC_C_GRID
+    LOG["logistic_train_acc_by_C"] = train_acc_by_C
+    LOG["logistic_val_acc_by_C"] = val_acc_by_C
+    LOG["logistic_best_C"] = best_C
+    print(f"  validation accuracy by C: {val_acc_by_C}")
+    print(f"  best C = {best_C}  (validation accuracy = {val_acc_by_C[best_C]:.3f})")
+
+    # -------- validation curve: train vs. validation accuracy across the C grid
+    fig, ax = plt.subplots(figsize=(6.6, 4.2))
+    ax.plot(LOGISTIC_C_GRID, [train_acc_by_C[c] for c in LOGISTIC_C_GRID], marker="o",
+            color=GREY, label="train (train_sub)")
+    ax.plot(LOGISTIC_C_GRID, [val_acc_by_C[c] for c in LOGISTIC_C_GRID], marker="o",
+            color=BLUE, label="validation")
+    ax.axvline(best_C, color=ORANGE, ls="--", lw=1.3, label=f"chosen C={best_C}")
+    ax.set_xscale("log")
+    ax.set_xlabel("C (inverse regularization strength, log scale)"); ax.set_ylabel("accuracy")
+    ax.set_title("Train vs. validation accuracy across C", fontsize=12)
+    ax.legend(fontsize=8.5)
+    save(fig, RDIR, "log_validation_curve")
+
+    # -------- final model: refit the chosen C on ALL training rows, score once on test
     Xtr, ytr = df_tr[LOG_FEATURES].to_numpy(), df_tr["is_winter"].to_numpy()
     Xte, yte = df_te[LOG_FEATURES].to_numpy(), df_te["is_winter"].to_numpy()
 
-    model = LogisticRegression(max_iter=1000, random_state=RNG)
+    model = LogisticRegression(C=best_C, max_iter=1000, random_state=RNG)
     model.fit(Xtr, ytr)
     pred = model.predict(Xte)
     acc = accuracy_score(yte, pred)

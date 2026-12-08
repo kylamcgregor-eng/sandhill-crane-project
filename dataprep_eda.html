@@ -10,7 +10,6 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
-  <p class="kicker">CSCI 5612 &middot; The Website Project</p>
   <h1>Sandhill Crane Migration Over Time</h1>
   <p class="sub">How the timing and routes of sandhill crane migration have changed over time</p>
 </header>
@@ -232,7 +231,7 @@ GET https://www.ncei.noaa.gov/access/services/data/v1?dataset=daily-summaries
 
 <div class="prose">
 <h2>4. Exploratory visualizations</h2>
-<p>22 figures explore reporting effort, geography, timing, flock size, and weather. Each thumbnail links to the full-size image.</p>
+<p>24 figures explore reporting effort, geography, timing, flock size, and weather. Each thumbnail links to the full-size image.</p>
 </div>
 <h3>Reporting effort and seasonality</h3>
 <div class="fig-grid">
@@ -261,6 +260,11 @@ GET https://www.ncei.noaa.gov/access/services/data/v1?dataset=daily-summaries
   <div class="ph">Figure appears here after <code>code/03_eda_figures.py</code> has been run on the gathered data.</div>
   <figcaption><b>States and provinces with the most reports.</b> Horizontal bars rank the states and provinces with the most cleaned crane reports in the sample, led by Ontario (about 38,600 reports), then Florida, Wisconsin, and Michigan. Because the sample caps each country-year-month at 600 records, the bars show relative reporting effort within the sample and not the true share of cranes in each place.</figcaption>
 </figure>
+<figure>
+  <a href="images/eda/fig24_state_concentration_by_season_era.png"><img src="images/eda/fig24_state_concentration_by_season_era.png" alt="Top states and provinces by season and era" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/16_qna_prep_eda.py</code> has been run on the cleaned data.</div>
+  <figcaption><b>Top states and provinces by season and era.</b> Each panel ranks the states and provinces holding the largest share of that season's counted cranes, in 2010&ndash;2017 (blue) and 2018&ndash;2024 (orange). Winter, spring, and summer each keep the same single leader across both eras &mdash; Arizona (24 to 27 percent), Nebraska (48 to 52 percent), and Ontario (23 to 32 percent) &mdash; even as the rest of each season's top five shifts somewhat. Fall is the exception: its leader changes entirely, from Oklahoma (16.5 percent of fall's cranes in 2010&ndash;2017) to Ontario (22.2 percent in 2018&ndash;2024), and fall also has the lowest top-state concentration of any season in both eras, so no single place dominates fall reporting the way Nebraska dominates spring.</figcaption>
+</figure>
 </div>
 <h3>Where and when cranes are reported</h3>
 <div class="fig-grid">
@@ -283,6 +287,11 @@ GET https://www.ncei.noaa.gov/access/services/data/v1?dataset=daily-summaries
   <a href="images/eda/fig12_timing_trend.png"><img src="images/eda/fig12_timing_trend.png" alt="Timing of the spring peak by year" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
   <div class="ph">Figure appears here after <code>code/03_eda_figures.py</code> has been run on the gathered data.</div>
   <figcaption><b>Timing of the spring peak by year.</b> Each dot marks the day of the year by which half of the cranes reported from February to April had been recorded, with a dashed line showing the fitted trend. The trend is close to flat (+0.12 days per year in Nebraska and -0.19 days per year in Colorado) and the yearly points scatter by two to three weeks, so no clear shift in spring timing can be claimed from this chart alone.</figcaption>
+</figure>
+<figure>
+  <a href="images/eda/fig23_spring_sites_offseason_share.png"><img src="images/eda/fig23_spring_sites_offseason_share.png" alt="Off-season reporting at the spring staging and stopover sites" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/16_qna_prep_eda.py</code> has been run on the cleaned data.</div>
+  <figcaption><b>Off-season reporting at the spring staging and stopover sites.</b> At each of the four reference sites with a spring staging or stopover role, the share of record-days falling in fall or winter rose between 2010&ndash;2017 and 2018&ndash;2024: from 10 to 19 percent at Kearney, 18 to 36 percent at Rowe Sanctuary, 38 to 56 percent at Monte Vista, and 68 to 76 percent at Quivira, with every site moving the same direction. But pooled across the four sites, the share of total birds counted that falls in fall or winter tells a different story, slipping slightly from 7.8 to 6.0 percent. So more days now carry at least one off-season report at these traditionally spring sites, while the birds themselves remain just as concentrated in spring as before &mdash; a widening of reporting, not (so far) a clear shift in where most of the birds actually are.</figcaption>
 </figure>
 </div>
 <h3>How many cranes per report</h3>
@@ -396,6 +405,6 @@ GET https://www.ncei.noaa.gov/access/services/data/v1?dataset=daily-summaries
 </script>
 
 </main>
-<footer>CSCI 5612 &middot; Project Part 4 &middot; Bird sighting data courtesy of the eBird community and the Cornell Lab of Ornithology, accessed through GBIF.org and the eBird API.</footer>
+<footer>Bird sighting data courtesy of the eBird community and the Cornell Lab of Ornithology, accessed through GBIF.org and the eBird API.</footer>
 </body>
 </html>

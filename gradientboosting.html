@@ -10,7 +10,6 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
-  <p class="kicker">CSCI 5612 &middot; The Website Project</p>
   <h1>Sandhill Crane Migration Over Time</h1>
   <p class="sub">How the timing and routes of sandhill crane migration have changed over time</p>
 </header>
@@ -34,23 +33,81 @@
 
 <div class="prose">
 <h2>Gradient Boosting</h2>
-<p class="coming"><b>Coming in Part 5.</b> This tab is set up now and will be completed when the method is covered in class.</p>
+<p>Gradient boosting is another supervised classification method that builds a sequence of small trees, like AdaBoost, but changes what each new tree is trained to fix. Here it is asked the same question as the Decision Trees tab's single Decision Tree and the AdaBoost tab's model: predict the <i>season</i> a sighting happened in, from only where it was and how many birds were counted.</p>
 
 <span class="section-label">Overview</span>
-<p>Gradient boosting also combines many weak learners in sequence, but each new learner is fit to the residual errors left by the combined model so far rather than to reweighted mistakes. It will be compared against AdaBoost on the same classification task to show how the two boosting strategies differ in accuracy and in which features they lean on most.</p>
+<p><b>A running sum of small trees.</b> Gradient boosting builds its prediction the same way AdaBoost does, one small tree at a time, but it changes the target each new tree is trained on. Write the model after m rounds as F<sub>m</sub>(x) = F<sub>m-1</sub>(x) + &nu;&middot;h<sub>m</sub>(x): a starting guess F<sub>0</sub>, plus a sequence of small trees h<sub>1</sub>, h<sub>2</sub>, &hellip;, each one shrunk by a learning rate &nu; before being added in. For a numeric target scored by squared error, the quantity each new tree is fit to turns out to be exactly the residual left over so far, y &minus; F<sub>m-1</sub>(x): the plain difference between the true value and the running prediction. That is not a coincidence or a simplification; it falls straight out of calculus. Squared-error loss is &#8467;(y,F) = &frac12;(y&minus;F)&sup2;, and its derivative with respect to F is &minus;(y&minus;F), so the negative gradient of the loss &mdash; the direction that most reduces error &mdash; is the residual itself. "Fit the next tree to what's still wrong" and "fit the next tree to the negative gradient of the loss" are the same instruction for squared error, and swapping in a different, differentiable loss (log-loss for classification, as used below) just changes what that residual-like quantity looks like without changing the running-sum structure at all.</p>
+<p><b>Learning rate and overfitting.</b> The learning rate &nu; controls how much of each new tree's correction actually gets added to the running sum; at &nu;=1 a tree that perfectly fits the current residuals would erase them in one step, which is exactly the overfitting risk, since real data has noise and a tree that nails this round's leftover error is partly nailing noise. A small &nu; (0.05&ndash;0.2 is typical) means each tree only nudges the prediction a little, so it takes more rounds to reach the same training fit, but the model is forced to spread its correction across many small, generalizable steps instead of a few large, noise-chasing ones. This is why gradient boosting always tunes learning rate and the number of trees together: more trees at a small learning rate behaves like fewer trees at a large one, but arrives there more smoothly and typically stops at a better, less overfit point, which is checked against this project's own data in Results below.</p>
+<div class="fig-grid">
+<figure>
+  <a href="images/gradientboosting/concept_additive_residuals.png"><img src="images/gradientboosting/concept_additive_residuals.png" alt="Additive model fit to residuals" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/14_concept_diagrams4.py</code> has been run.</div>
+  <figcaption><b>The running sum, one round at a time.</b> A made-up illustration, not project data. Round 1 makes a rough first guess; round 2's tree is fit to round 1's leftover residual, which for squared-error loss is exactly the negative gradient.</figcaption>
+</figure>
+<figure>
+  <a href="images/gradientboosting/concept_learning_rate_overfit.png"><img src="images/gradientboosting/concept_learning_rate_overfit.png" alt="Learning rate and overfitting" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/14_concept_diagrams4.py</code> has been run.</div>
+  <figcaption><b>Learning rate trades speed for safety.</b> A made-up illustration, not project data. A high learning rate drives training error down fast but lets validation error climb back up once the model starts fitting noise; a low learning rate takes longer but stays safer for longer.</figcaption>
+</figure>
+</div>
 
-<span class="section-label">Data</span>
-<p>Planned inputs: <a href="data/clean/observations_clean.csv">observations_clean.csv</a> and <a href="data/clean/site_daily_clean.csv">site_daily_clean.csv</a>.</p>
-<p class="coming">A small image of the prepared dataset for this method will appear here, along with links to the raw and cleaned files.</p>
+<span class="section-label">Data Prep</span>
+<p>The headline model reuses the exact stratified 80/20 split already saved to <a href="data/clean/nb_dt_train.csv">nb_dt_train.csv</a> and <a href="data/clean/nb_dt_test.csv">nb_dt_test.csv</a> (134,142 training rows, 33,536 disjoint testing rows, three numeric features: <code>lat_norm</code>, <code>lon_norm</code>, <code>log10_count</code>), so its test-set accuracy below is directly comparable, row for row, to the Decision Tree and AdaBoost results already on this site. None of these three features is categorical, so there is no encoding step needed for the headline model here; the AdaBoost tab shows where a genuinely categorical column (<code>stateProvince</code>) from this same data was bucketed and one-hot encoded for this project's tree-based models. To choose gradient boosting's own settings honestly, 25% of the training rows are further carved off as a validation set (100,606 train / 33,536 validation), used only to pick <code>max_depth</code> and <code>learning_rate</code>; the 33,536-row test set is never touched until the model is finalized.</p>
+<div class="fig-grid">
+<figure>
+  <a href="images/gradientboosting/gb_sample_preview.png"><img src="images/gradientboosting/gb_sample_preview.png" alt="Sample of the labeled season data" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/12_gradientboosting.py</code> has been run.</div>
+  <figcaption><b>Sample of the data.</b> A 400-row stratified sample of the labeled sightings, <a href="data/clean/nb_dt_sample.csv">nb_dt_sample.csv</a>.</figcaption>
+</figure>
+<figure>
+  <a href="images/gradientboosting/gb_train_preview.png"><img src="images/gradientboosting/gb_train_preview.png" alt="Training set" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/12_gradientboosting.py</code> has been run.</div>
+  <figcaption><b>Training set.</b> First rows of <a href="data/clean/nb_dt_train.csv">nb_dt_train.csv</a>, 134,142 rows (80%), further split into a train/validation piece for tuning.</figcaption>
+</figure>
+<figure>
+  <a href="images/gradientboosting/gb_test_preview.png"><img src="images/gradientboosting/gb_test_preview.png" alt="Testing set" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/12_gradientboosting.py</code> has been run.</div>
+  <figcaption><b>Testing set.</b> First rows of <a href="data/clean/nb_dt_test.csv">nb_dt_test.csv</a>, 33,536 rows (20%), untouched until the final score.</figcaption>
+</figure>
+</div>
 
 <span class="section-label">Code</span>
-<p>Python with pandas, scikit-learn, and matplotlib. Code links will be added here.</p>
+<p>Written in Python with pandas, scikit-learn (<code>GradientBoostingClassifier</code>, <code>confusion_matrix</code>), and matplotlib. Full code: <a href="code/12_gradientboosting.py">code/12_gradientboosting.py</a> (the overview diagrams above come from <a href="code/14_concept_diagrams4.py">code/14_concept_diagrams4.py</a>).</p>
 
 <span class="section-label">Results</span>
-<p class="coming">Results, parameter choices, and visualizations will be added here.</p>
+<p><b>Tuning max_depth and learning_rate.</b> Two tree depths (2 and 3) crossed with three learning rates (0.05, 0.1, 0.2) were each run out to 150 boosting rounds, tracking validation accuracy after every single round added. Depth-3 trees beat depth-2 at every learning rate tested, and within each depth a higher learning rate reached a better validation accuracy by round 150: the best combination, depth=3 and learning_rate=0.2, reaches 54.5% validation accuracy by round 144, essentially flat for the remaining rounds, so there is no sign this peak is just an edge-of-search artifact.</p>
+<div class="fig-grid">
+<figure>
+  <a href="images/gradientboosting/gb_validation_curve.png"><img src="images/gradientboosting/gb_validation_curve.png" alt="Validation error vs boosting rounds for six depth/learning-rate combinations" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/12_gradientboosting.py</code> has been run.</div>
+  <figcaption><b>Validation error as trees are added.</b> Six depth/learning_rate combinations; the marked point is the chosen setting (depth=3, learning_rate=0.2, 144 rounds).</figcaption>
+</figure>
+<figure>
+  <a href="images/gradientboosting/gb_train_vs_val_gap.png"><img src="images/gradientboosting/gb_train_vs_val_gap.png" alt="Training error keeps falling after validation error stops" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/12_gradientboosting.py</code> has been run.</div>
+  <figcaption><b>The Overview's overfitting point, checked against real data.</b> At the chosen depth and learning rate, training error keeps dropping past the chosen round while validation error flattens; the gap between them is still small over this range (0.445 vs. 0.455 at round 144, widening only to 0.444 vs. 0.455 by round 150), a mild, early version of the same pattern the made-up Overview figure shows at a larger scale.</figcaption>
+</figure>
+</div>
+<p><b>Final test result, against the Decision Tree and AdaBoost.</b> Refit on all 134,142 training rows with the chosen settings (depth=3, learning_rate=0.2, 144 rounds) and scored once on the untouched 33,536-row test set, this Gradient Boosting model reaches 54.2% accuracy. That is a point better than the Decision Trees tab's single Decision Tree (53.2% on these identical rows, a 1.0-point gap) and well above the AdaBoost tab's model (47.5%, a 6.7-point gap). Unlike AdaBoost's stumps, gradient boosting here uses depth-3 trees that can already combine two or three of the three features in a single tree, and each one is fit to correct the specific errors the running sum has made so far rather than to a reweighted version of the whole training set, which on this problem turns out to matter more than AdaBoost's reweighting scheme did.</p>
+<div class="fig-grid">
+<figure>
+  <a href="images/gradientboosting/gb_confusion_matrix.png"><img src="images/gradientboosting/gb_confusion_matrix.png" alt="Gradient Boosting confusion matrix" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/12_gradientboosting.py</code> has been run.</div>
+  <figcaption><b>Confusion matrix.</b> Winter is recovered best (79.2% recall), fall worst (36.0% recall, scattered across the other three predicted seasons); spring and summer are still confused with each other more than with anything else, but less often than under AdaBoost.</figcaption>
+</figure>
+<figure>
+  <a href="images/gradientboosting/gb_feature_importance.png"><img src="images/gradientboosting/gb_feature_importance.png" alt="Gradient Boosting feature importance" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
+  <div class="ph">Figure appears here after <code>code/12_gradientboosting.py</code> has been run.</div>
+  <figcaption><b>Feature importance.</b> Latitude dominates (54.3%), longitude next (25.5%), flock size least (20.3%) &mdash; the same ranking the Decision Trees tab's model found, though gradient boosting leans on latitude slightly more heavily.</figcaption>
+</figure>
+</div>
+<p><b>What improved, and what did not.</b> Winter recall jumped from AdaBoost's 71.4% to 79.2% here, and the confusion matrix shows fewer sightings scattered off the diagonal overall. Fall is still this model's weak point (36.0% recall): fall sightings continue to spread across winter, spring, and summer almost as evenly as before, which points at the same underlying limit the AdaBoost tab already found &mdash; latitude, longitude, and flock size alone do not pin down a diffuse fall migration the way they pin down a compact winter range, no matter which tree-based method is doing the classifying.</p>
+
+<span class="section-label">Conclusions</span>
+<p>Changing what each new tree is trained to fix, rather than how the data it sees is reweighted, is worth more here than the choice of weak learner itself: gradient boosting's depth-3 trees chase the running sum's actual leftover error round by round, and that discipline alone lifts accuracy past both the single Decision Tree and AdaBoost's reweighted stumps on the identical rows. The improvement is concentrated where it is easiest to find, in winter, whose narrow southern range already gave every method on this site its best results; fall remains the hardest season to recover from location and flock size alone, and no amount of better boosting mechanics changes that, which is itself a useful finding about the limits of what these three features can distinguish. The learning-rate and tree-count tradeoff behaved exactly as the Overview describes it should: a larger learning rate reached a better validation score within the tested budget of rounds, and the gap between training and validation error was already visibly opening by the point training was stopped, a small-scale preview of the overfitting that would eventually set in with many more rounds at this same learning rate.</p>
 </div>
 
 </main>
-<footer>CSCI 5612 &middot; Project Part 4 &middot; Bird sighting data courtesy of the eBird community and the Cornell Lab of Ornithology, accessed through GBIF.org and the eBird API.</footer>
+<footer>Bird sighting data courtesy of the eBird community and the Cornell Lab of Ornithology, accessed through GBIF.org and the eBird API.</footer>
 </body>
 </html>

@@ -10,7 +10,6 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header">
-  <p class="kicker">CSCI 5612 &middot; The Website Project</p>
   <h1>Sandhill Crane Migration Over Time</h1>
   <p class="sub">How the timing and routes of sandhill crane migration have changed over time</p>
 </header>
@@ -34,7 +33,7 @@
 
 <div class="prose">
 <h2>AdaBoost</h2>
-<p>AdaBoost is a supervised classification method that builds a sequence of very simple classifiers, one after another, each one trained to pay more attention to whatever the ones before it got wrong. Here it is asked the same question as Part 3's single decision tree: predict the <i>season</i> a sighting happened in, from only where it was and how many birds were counted.</p>
+<p>AdaBoost is a supervised classification method that builds a sequence of very simple classifiers, one after another, each one trained to pay more attention to whatever the ones before it got wrong. Here it is asked the same question as the Decision Trees tab's single decision tree: predict the <i>season</i> a sighting happened in, from only where it was and how many birds were counted.</p>
 
 <span class="section-label">Overview</span>
 <p><b>Boosting vs. bagging.</b> Bagging (the idea behind a random forest) fits many deep, flexible trees independently and in parallel, each on its own bootstrap-resampled rows, and then averages their votes; each tree is already low-bias and high-variance, and averaging cancels out the variance. Boosting does the opposite: it fits many very weak, high-bias learners one after another in sequence, and each new one is trained on a reweighted version of the data that emphasizes exactly the rows the previous ones got wrong. Where bagging reduces variance by averaging independent models, boosting reduces bias by chaining dependent ones, each patching the last.</p>
@@ -55,7 +54,7 @@
 </div>
 
 <span class="section-label">Data Prep</span>
-<p>The headline model reuses the exact stratified 80/20 split already saved to <a href="data/clean/nb_dt_train.csv">nb_dt_train.csv</a> and <a href="data/clean/nb_dt_test.csv">nb_dt_test.csv</a> (134,142 training rows, 33,536 disjoint testing rows, three numeric features: <code>lat_norm</code>, <code>lon_norm</code>, <code>log10_count</code>, date left out of the features for the same reason as every classification tab in this project), so its test-set accuracy below is directly comparable, row for row, to Part 3's Decision Tree. To choose AdaBoost's own settings honestly, 25% of the training rows are further carved off as a validation set (100,606 train / 33,536 validation), used only to pick <code>learning_rate</code> and <code>n_estimators</code>; the 33,536-row test set is never touched until the model is finalized.</p>
+<p>The headline model reuses the exact stratified 80/20 split already saved to <a href="data/clean/nb_dt_train.csv">nb_dt_train.csv</a> and <a href="data/clean/nb_dt_test.csv">nb_dt_test.csv</a> (134,142 training rows, 33,536 disjoint testing rows, three numeric features: <code>lat_norm</code>, <code>lon_norm</code>, <code>log10_count</code>, date left out of the features for the same reason as every classification tab in this project), so its test-set accuracy below is directly comparable, row for row, to the Decision Trees tab's Decision Tree. To choose AdaBoost's own settings honestly, 25% of the training rows are further carved off as a validation set (100,606 train / 33,536 validation), used only to pick <code>learning_rate</code> and <code>n_estimators</code>; the 33,536-row test set is never touched until the model is finalized.</p>
 <div class="fig-grid">
 <figure>
   <a href="images/adaboost/nb_dt_sample_preview.png"><img src="images/adaboost/nb_dt_sample_preview.png" alt="Sample of the labeled season data" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
@@ -91,7 +90,7 @@
   <div class="ph">Figure appears here after <code>code/10_adaboost.py</code> has been run.</div>
   <figcaption><b>Validation accuracy as stumps are added.</b> A higher learning rate lets each stump's vote count for more, which both speeds up and extends the climb here; the marked point is the chosen setting.</figcaption>
 </figure>
-<p><b>Final test result, against the Decision Tree.</b> Refit on all 134,142 training rows with the chosen settings and scored once on the untouched 33,536-row test set, this AdaBoost model reaches 47.5% accuracy &mdash; below Part 3's single Decision Tree, which reached 53.2% on these identical rows, a 5.6-point gap. Three hundred shallow stumps, each only a single split, do not carve up this three-feature space as effectively here as one deeper tree that can combine latitude, longitude, and flock size across up to 12 sequential splits in one model.</p>
+<p><b>Final test result, against the Decision Tree.</b> Refit on all 134,142 training rows with the chosen settings and scored once on the untouched 33,536-row test set, this AdaBoost model reaches 47.5% accuracy &mdash; below the Decision Trees tab's single Decision Tree, which reached 53.2% on these identical rows, a 5.6-point gap. Three hundred shallow stumps, each only a single split, do not carve up this three-feature space as effectively here as one deeper tree that can combine latitude, longitude, and flock size across up to 12 sequential splits in one model.</p>
 <figure>
   <a href="images/adaboost/ada_confusion_matrix.png"><img src="images/adaboost/ada_confusion_matrix.png" alt="AdaBoost confusion matrix" loading="lazy" onerror="this.closest('figure').classList.add('pending')"></a>
   <div class="ph">Figure appears here after <code>code/10_adaboost.py</code> has been run.</div>
@@ -106,6 +105,6 @@
 </div>
 
 </main>
-<footer>CSCI 5612 &middot; Project Part 4 &middot; Bird sighting data courtesy of the eBird community and the Cornell Lab of Ornithology, accessed through GBIF.org and the eBird API.</footer>
+<footer>Bird sighting data courtesy of the eBird community and the Cornell Lab of Ornithology, accessed through GBIF.org and the eBird API.</footer>
 </body>
 </html>
